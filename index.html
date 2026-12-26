@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Study</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#1f4e8c">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#1d2330;--dim:#667085;--line:#e3e6eb;--accent:#1f4e8c}
+body.dark{--bg:#12151b;--card:#1c212b;--text:#e7eaf0;--dim:#98a2b3;--line:#2c3340;--accent:#7fb0f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+header,main{max-width:680px;margin:auto;padding:12px}
+.top{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:0}
+nav,.chips{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}
+button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:6px 14px;white-space:nowrap;cursor:pointer}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+input,textarea{font:inherit;width:100%;margin:4px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.card.read{opacity:.55}
+.card h2{font-size:17px;margin:4px 0}
+.dim{color:var(--dim);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+a{color:var(--accent)}
+.flash{text-align:center;min-height:130px;display:flex;flex-direction:column;justify-content:center;cursor:pointer}
+.flash b{font-size:26px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Daily Study</h1><button id="theme">Dark mode</button></div>
+  <div class="dim" id="updated"></div>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"></main>
+<script>
+const $ = id => document.getElementById(id);
+const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+let data = {stories: [], words: []}, tab = "News", section = "All", query = "";
+let read = load("read", []), saved = load("saved", []), notes = load("notes", []);
+
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+const button = (label, onclick, on) => el("button", {textContent: label, onclick, className: on ? "on" : ""});
+
+function card(story) {
+  const isSaved = saved.some(s => s.link === story.link);
+  const link = /^https?:/.test(story.link) ? story.link : "#";
+  return el("article", {className: "card" + (read.includes(story.link) ? " read" : "")},
+    el("div", {className: "dim", textContent: `${story.section} · ${story.source} · ${story.date}`}),
+    el("h2", {textContent: story.title}),
+    el("div", {textContent: story.what || "No summary available. Open the article to read it."}),
+    story.points && el("ul", {}, ...story.points.map(p => el("li", {textContent: p}))),
+    story.why && el("div", {}, el("b", {textContent: "Why it matters: "}), story.why),
+    story.ai && el("div", {className: "dim", textContent: "AI summary. Verify facts before memorising."}),
+    el("div", {className: "row"},
+      button(read.includes(story.link) ? "Read ✓" : "Mark read", () => {
+        read = read.includes(story.link) ? read.filter(l => l !== story.link) : [...read, story.link].slice(-1000);
+        store("read", read); render();
+      }),
+      button(isSaved ? "Saved ★" : "Save ☆", () => {
+        saved = isSaved ? saved.filter(s => s.link !== story.link) : [story, ...saved];
+        store("saved", saved); render();
+      }),
+      el("a", {href: link, target: "_blank", rel: "noopener", textContent: "Full article"})));
+}
+
+function list(box, stories) {
+  const found = stories.filter(s => (section === "All" || s.section === section) &&
+    (s.title + " " + s.what).toLowerCase().includes(query));
+  box.replaceChildren(...(found.length ? found.map(card) : [el("p", {textContent: "Nothing to show."})]));
+}
+
+function newsView(stories) {
+  const names = ["All", ...new Set(stories.map(s => s.section))];
+  if (!names.includes(section)) section = "All";
+  const results = el("div");
+  const search = el("input", {type: "search", placeholder: "Search", value: query,
+    oninput: e => { query = e.target.value.toLowerCase(); list(results, stories); }});
+  list(results, stories);
+  return [el("div", {className: "chips"}, ...names.map(n => button(n, () => { section = n; render(); }, n === section))), search, results];
+}
+
+function wordsView() {
+  if (!data.words.length) return [el("p", {textContent: "No words yet."})];
+  return data.words.slice(0, 40).map(w => {
+    let open = false;
+    const box = el("div", {className: "card flash"});
+    const draw = () => box.replaceChildren(el("b", {textContent: w.word}),
+      el("div", {textContent: open ? w.meaning : "Tap to see the meaning"}),
+      el("div", {className: "dim", textContent: open ? "Similar to: " + w.like : w.date}));
+    box.onclick = () => { open = !open; draw(); };
+    draw();
+    return box;
+  });
+}
+
+function notesView() {
+  const now = new Date();
+  const event = el("input", {placeholder: "Event"});
+  const date = el("input", {type: "date", value: new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)});
+  const place = el("input", {placeholder: "Body / Place"});
+  const add = button("Add one-liner", () => {
+    if (!event.value.trim()) return;
+    notes = [{date: date.value, event: event.value.trim(), place: place.value.trim()}, ...notes];
+    store("notes", notes); render();
+  });
+  const download = button("Download notes", () => {
+    const text = notes.map(n => [n.date, n.event, n.place].filter(Boolean).join(" | ")).join("\n");
+    el("a", {href: URL.createObjectURL(new Blob([text])), download: "my-notes.txt"}).click();
+  });
+  return [event, date, place, el("div", {className: "row"}, add, download),
+    ...notes.map((n, i) => el("div", {className: "card"},
+      el("div", {className: "dim", textContent: [n.date, n.place].filter(Boolean).join(" · ")}),
+      el("div", {textContent: n.event}),
+      el("div", {className: "row"}, button("Delete", () => {
+        if (confirm("Delete this note?")) { notes.splice(i, 1); store("notes", notes); render(); }
+      }))))];
+}
+
+function render() {
+  $("tabs").replaceChildren(...["News", "Words", "Saved", "Notes"].map(n =>
+    button(n, () => { tab = n; section = "All"; query = ""; render(); }, n === tab)));
+  $("main").replaceChildren(...(tab === "News" ? newsView(data.stories) :
+    tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : notesView()));
+}
+
+function theme(dark) {
+  document.body.classList.toggle("dark", dark);
+  $("theme").textContent = dark ? "Light mode" : "Dark mode";
+  store("dark", dark);
+}
+$("theme").onclick = () => theme(!document.body.classList.contains("dark"));
+theme(load("dark", false));
+render();
+fetch("data.json", {cache: "no-store"}).then(r => r.json()).then(d => {
+  data = d;
+  $("updated").textContent = "Updated " + d.updated + (d.failed.length ? " · Could not load: " + d.failed.join(", ") : "");
+  render();
+}).catch(() => { $("updated").textContent = "News is not available yet. Run the update on GitHub."; });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>

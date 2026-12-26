@@ -1,0 +1,46 @@
+name: Daily update
+on:
+  schedule:
+    - cron: "30 0 * * *"   # 6:00 AM India time
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: daily-update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python fetch_news.py
+        env:
+          AI_URL: ${{ vars.AI_URL }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_KEY: ${{ secrets.AI_KEY }}
+          AI_URL_2: ${{ vars.AI_URL_2 }}
+          AI_MODEL_2: ${{ vars.AI_MODEL_2 }}
+          AI_KEY_2: ${{ secrets.AI_KEY_2 }}
+      - name: Save the news
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data.json
+          git diff --cached --quiet || git commit -m "Update news"
+          git push
+      - name: Prepare the website
+        run: mkdir site && cp index.html sw.js manifest.webmanifest icon.png data.json site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
