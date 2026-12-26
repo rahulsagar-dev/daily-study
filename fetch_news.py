@@ -16,8 +16,28 @@ FEEDS = [
     ("Indian Express", "https://indianexpress.com/section/india/feed/", "National and Polity"),
     ("Times of India", TOI + "-2128936835.cms", "National and Polity"),
     ("BusinessLine", "https://www.thehindubusinessline.com/economy/feeder/default.rss", "Economy and Business"),
+    ("The Hindu", HINDU + "opinion/editorial/feeder/default.rss", "Editorials"),
     ("PIB", "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3", "National and Polity"),
 ]
+# The reader's own format, most important first
+SECTIONS = {
+    "National and Polity": "central government schemes, new boards or missions, major bills, elections to "
+                           "constitutional offices, landmark Supreme Court rulings",
+    "Economy and Business": "Union Budget targets, GDP or inflation figures, RBI policy such as repo rate "
+                            "or liquidity, FDI changes, major sector reforms",
+    "Reports, Indices and Environment": "global or national rankings and indices, wildlife or forest counts, "
+                                        "sustainability reports, climate milestones",
+    "Appointments and Obituaries": "heads of important bodies, governors, service chiefs, international "
+                                   "leaders, deaths of prominent people",
+    "Awards and Honours": "Padma, Bharat Ratna, National Film Awards, Nobel and major state or "
+                          "international honours",
+    "Defence and International": "military exercises, summits, treaties, India's neighbours and global ties",
+    "Science and Technology": "ISRO and space missions, AI and digital public infrastructure, biotech and "
+                              "health breakthroughs",
+    "Sports": "winners of major tournaments, Indian medals and titles, hosting rights (not match reports)",
+    "Editorials": "newspaper editorials on national or international issues",
+}
+GENERAL = {"National and Polity", "Defence and International"}  # mixed feeds that need checking
 RULES = [
     ("Awards and Honours", r"padma|bharat ratna|nobel|award|honou?red|prize"),
     ("Appointments and Obituaries", r"appoint(ed|s|ment)|sworn in|takes charge|passes away|dies at"),
@@ -27,8 +47,9 @@ RULES = [
     ("Economy and Business", r"rbi|gdp|inflation|repo|budget|fdi|gst|fiscal|sebi"),
     ("National and Polity", r"supreme court|cabinet|parliament|bill|scheme|mission|election commission"),
 ]
-SKIP = re.compile(r"\b(murder|killed|killing|stabbed|assault|suicide|rape|arrested|robbery|theft|accident|gossip|box office|bollywood|"                  r"actor|actress|trailer|sensex|nifty|stocks?|share price|horoscope)\b", re.I)
-PER_SECTION, KEEP_DAYS, WORDS_PER_DAY = 8, 7, 8
+SKIP = re.compile(r"\b(murder|killed|killing|stabbed|assault|suicide|rape|arrested|robbery|theft|accident|gossip|box office|bollywood|"
+                  r"actor|actress|trailer|sensex|nifty|stocks?|share price|horoscope)\b", re.I)
+PER_SECTION, KEEP_DAYS, WORDS_PER_DAY = 8, 7, 8  # stories per section per day
 SEEDS = ("stubborn generous angry clever poor rich brave lazy talkative secret harmful praise "
          "criticise increase reduce hatred happy sad careful rude humble proud honest deceive "
          "calm noisy short lengthy clear confusing friendly hostile strict weak strong wasteful "
@@ -39,7 +60,7 @@ SEEDS = ("stubborn generous angry clever poor rich brave lazy talkative secret h
 AI_SERVICES = [tuple(os.environ.get(name + end, "").strip() for name in ("AI_URL", "AI_MODEL", "AI_KEY"))
                for end in ("", "_2")]
 AI_FAILS = [0, 0]  # failures in a row for each service
-AI_LIMIT = 40  # most summaries to ask for in one run
+AI_LIMIT = 60  # most summaries to ask for in one run
 ROBOTS = {}
 
 
@@ -72,8 +93,10 @@ def parse_feed(data, source, fallback):
         title = clean(item.findtext("title"))
         link = (item.findtext("link") or "").strip()
         if title and link.startswith("http") and not SKIP.search(title):
+            match = None if fallback == "Editorials" else section_for(title, None)
             stories.append({"title": title, "link": link, "source": source,
-                            "section": section_for(title, fallback),
+                            "section": match or fallback,
+                            "sure": bool(match) or fallback not in GENERAL,
                             "what": short(clean(item.findtext("description")))})
     return stories
 
@@ -103,8 +126,12 @@ def article_text(url):
 
 def ask(service, title, text):
     url, model, key = service
-    prompt = ("Use ONLY the article below. Reply with JSON only, in simple English: "
-              '{"what": "2 short lines on what happened", "points": ["3 or 4 key facts"], '
+    guide = "\n".join(f"- {name}: {about}" for name, about in SECTIONS.items())
+    prompt = ("You sort news for an SSC CGL and IB ACIO student. Sections:\n" + guide +
+              "\nUse section \"Skip\" for local protests, party politics and statements, crime, "
+              "celebrity news, stock prices, match reports, and anything unlikely to be asked in these exams. "
+              "Use ONLY the article below. Reply with JSON only, in simple English: "
+              '{"section": "one section name or Skip", "what": "2 short lines on what happened", "points": ["3 or 4 key facts"], '
               '"why": "1 line on why it matters for SSC CGL or IB ACIO"}. '
               f"Do not copy sentences.\n\nTitle: {title}\nArticle: {text}")
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode()
@@ -112,7 +139,11 @@ def ask(service, title, text):
                                                "Content-Type": "application/json"}))
     content = reply["choices"][0]["message"]["content"]
     result = json.loads(content[content.index("{"):content.rindex("}") + 1])
-    return {"what": str(result["what"]), "why": str(result["why"]),
+    if result["section"] == "Skip":
+        return {"section": "Skip"}
+    if result["section"] not in SECTIONS:
+        raise ValueError("unknown section")
+    return {"section": result["section"], "what": str(result["what"]), "why": str(result["why"]),
             "points": [str(p) for p in result["points"]][:4]}
 
 
@@ -168,7 +199,8 @@ def main():
     today = now.date()
     cutoff = (today - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     stories = [s for s in old.get("stories", []) if s["date"] > cutoff]
-    known = {s["link"] for s in stories}
+    skipped = old.get("skipped", [])
+    known = {s["link"] for s in stories} | set(skipped)
     added, problems = {}, []
 
     for source, url, fallback in FEEDS:
@@ -181,27 +213,44 @@ def main():
             problems.append(source)
             print(f"Feed failed: {url} ({problem})")
 
-    fresh = []
-    for by_source in added.values():
-        queues = list(by_source.values())
-        picked = []
-        while len(picked) < PER_SECTION and any(queues):  # take turns between publishers
-            picked += [q.pop(0) for q in queues if q]
-        fresh += picked[:PER_SECTION]
+    pools = []
+    for name in SECTIONS:
+        queues = list(added.get(name, {}).values())
+        pool = []
+        while any(queues):  # take turns between publishers
+            pool += [q.pop(0) for q in queues if q]
+        pools.append(pool[:PER_SECTION * 2])
+    candidates = []
+    while any(pools):  # take turns between sections, so each gets AI summaries
+        candidates += [p.pop(0) for p in pools if p]
 
-    calls = 0
-    for story in fresh:
+    count = {name: sum(1 for s in stories if s["date"] == today.isoformat() and s["section"] == name)
+             for name in SECTIONS}
+    fresh, calls = [], 0
+    for story in candidates:
+        if count.get(story["section"], 0) >= PER_SECTION:
+            continue
+        sure = story.pop("sure")
         story["date"] = today.isoformat()
+        result = None
         if working() and calls < AI_LIMIT:
             try:
                 text = article_text(story["link"])
                 if len(text) > 500:  # too little text means blocked or subscriber only
                     calls += 1
                     result = ai_summary(story["title"], text)
-                    if result:
-                        story.update(result, ai=True)
             except Exception as problem:
                 print("No AI summary:", story["link"], problem)
+        if result and result["section"] == "Skip":
+            skipped.append(story["link"])
+            continue
+        if result:
+            story.update(result, ai=True)
+        elif not sure:  # cannot tell whether it fits your format, so leave it out
+            continue
+        if count.get(story["section"], 0) < PER_SECTION:
+            count[story["section"]] = count.get(story["section"], 0) + 1
+            fresh.append(story)
 
     words = old.get("words", [])
     if not any(w["date"] == today.isoformat() for w in words):
@@ -210,7 +259,8 @@ def main():
     if not fresh and not stories:
         raise SystemExit("No news could be collected. See the messages above.")
     path.write_text(json.dumps({"updated": now.strftime("%d %b %Y, %I:%M %p"), "failed": sorted(set(problems)),
-                                "stories": fresh + stories, "words": words},
+                                "stories": fresh + stories, "words": words,
+                                "skipped": skipped[-1000:]},
                                ensure_ascii=False), encoding="utf-8")
     print(f"Added {len(fresh)} stories, {sum(1 for s in fresh if s.get('ai'))} AI summaries. Failed feeds: {problems or 'none'}")
 

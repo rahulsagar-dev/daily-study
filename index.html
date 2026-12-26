@@ -78,8 +78,13 @@ function list(box, stories) {
   box.replaceChildren(...(found.length ? found.map(card) : [el("p", {textContent: "Nothing to show."})]));
 }
 
-function newsView(stories) {
-  const names = ["All", ...new Set(stories.map(s => s.section))];
+const ORDER = ["National and Polity", "Economy and Business", "Reports, Indices and Environment",
+  "Appointments and Obituaries", "Awards and Honours", "Defence and International",
+  "Science and Technology", "Sports", "Editorials"];
+
+function newsView(all) {
+  const stories = [...all].sort((a, b) => b.date.localeCompare(a.date) || ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
+  const names = ["All", ...ORDER.filter(n => stories.some(s => s.section === n))];
   if (!names.includes(section)) section = "All";
   const results = el("div");
   const search = el("input", {type: "search", placeholder: "Search", value: query,
