@@ -45,7 +45,7 @@ ROBOTS = {}
 
 def download(url, data=None, headers=None):
     request = urllib.request.Request(url, data=data, headers={"User-Agent": AGENT, **(headers or {})})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=120 if data else 30) as response:
         return response.read()
 
 
