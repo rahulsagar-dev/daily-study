@@ -27,7 +27,7 @@ input,textarea{font:inherit;width:100%;margin:4px 0;padding:10px;border:1px soli
 a{color:var(--accent)}
 .flash{text-align:center;min-height:130px;display:flex;flex-direction:column;justify-content:center;cursor:pointer}
 .flash>b{font-size:26px}
-.tone{align-self:center;border:1px solid currentColor;border-radius:20px;padding:0 12px;font-size:13px;margin:4px}
+.tone{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:0 12px;font-size:13px;margin:4px}
 .tone.Positive{color:#1a9c54}.tone.Negative{color:#d64545}.tone.Neutral{color:var(--dim)}
 </style>
 </head>
@@ -113,13 +113,21 @@ function wordsView() {
     button(n, () => { practice = n; render(); }, n === practice)));
   const list = practice === "Words" ? data.words : data.oneword || [];
   if (!list.length) return [chips, el("p", {textContent: "Nothing here yet. It will appear after the next update."})];
-  return [chips, ...list.slice(0, 40).map(w => practice === "Words"
-    ? flash(() => [el("b", {textContent: w.word}), el("div", {className: "dim", textContent: w.date})],
-        () => [w.tone && el("div", {className: "tone " + w.tone, textContent: w.tone}),
-          el("div", {textContent: w.meaning}), line("Synonyms", w.synonyms || w.like),
-          line("Antonyms", w.antonyms), line("Example", w.example)].filter(Boolean))
+  return [chips, ...list.slice(0, 40).map(w => practice === "Words" ? wordCard(w)
     : flash(() => [el("div", {textContent: w.phrase}), el("div", {className: "dim", textContent: w.date})],
         () => [el("b", {textContent: w.word})]))];
+}
+
+function wordCard(w) {
+  return el("div", {className: "card"}, ...[
+    el("h2", {textContent: w.word}),
+    line("Meaning", w.meaning),
+    line("Antonyms", w.antonyms),
+    line("Synonyms", w.synonyms || w.like),
+    line("Part of speech", w.pos),
+    w.tone && el("div", {className: "tone " + w.tone, textContent: w.tone}),
+    line("Example", w.example),
+    el("div", {className: "dim", textContent: w.date})].filter(Boolean));
 }
 
 function notesView() {

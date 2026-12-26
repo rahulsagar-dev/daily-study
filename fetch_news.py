@@ -201,7 +201,7 @@ def ai_vocabulary(used_words, used_answers, today):
     """Ask the AI for today's words and one word substitutions. Returns None if it cannot."""
     prompt = ("Make today's English vocabulary practice for SSC CGL: moderately difficult words of the "
               "kind asked in that exam, not everyday words. Reply with JSON only: "
-              '{"words": [{"word": "", "meaning": "simple English", "synonyms": ["3 words"], '
+              '{"words": [{"word": "", "pos": "Noun, Verb, Adjective or Adverb", "meaning": "simple English", "synonyms": ["3 words"], '
               '"antonyms": ["3 words"], "tone": "Positive, Negative or Neutral", "example": "one sentence"}], '
               '"oneword": [{"phrase": "the description", "word": "the single word"}]}. '
               "Give 12 words and 8 one word substitutions. Do not use any of these: "
@@ -215,7 +215,7 @@ def ai_vocabulary(used_words, used_answers, today):
                 tone = str(w["tone"]).strip().capitalize()
                 if name and name not in used_words and tone in ("Positive", "Negative", "Neutral"):
                     used_words.add(name)
-                    words.append({"word": name, "meaning": str(w["meaning"]), "tone": tone,
+                    words.append({"word": name, "pos": str(w["pos"]), "meaning": str(w["meaning"]), "tone": tone,
                                   "synonyms": [str(x) for x in w["synonyms"]][:4],
                                   "antonyms": [str(x) for x in w["antonyms"]][:4],
                                   "example": str(w["example"]), "date": today.isoformat()})
@@ -237,7 +237,7 @@ def ai_vocabulary(used_words, used_answers, today):
 def update_vocabulary(old, today):
     words, ones = old.get("words", []), old.get("oneword", [])
     day = today.isoformat()
-    if any(w["date"] == day and "tone" in w for w in words):
+    if any(w["date"] == day and "pos" in w for w in words):
         return words, ones  # today's set is already there
     earlier = [w for w in words if w["date"] != day]
     made = ai_vocabulary({w["word"] for w in earlier}, {o["word"] for o in ones}, today)
