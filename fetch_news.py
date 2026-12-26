@@ -124,8 +124,17 @@ def article_text(url):
     return " ".join(p for p in paragraphs if len(p) > 60)[:6000]
 
 
-def ask(service, title, text):
+def chat(service, prompt):
+    """Send one request and return the JSON object in the reply."""
     url, model, key = service
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode()
+    reply = json.loads(download(url, body, {"Authorization": f"Bearer {key}",
+                                            "Content-Type": "application/json"}))
+    content = reply["choices"][0]["message"]["content"]
+    return json.loads(content[content.index("{"):content.rindex("}") + 1])
+
+
+def ask(service, title, text):
     guide = "\n".join(f"- {name}: {about}" for name, about in SECTIONS.items())
     prompt = ("You sort news for an SSC CGL and IB ACIO student. Sections:\n" + guide +
               "\nUse section \"Skip\" for local protests, party politics and statements, crime, "
@@ -134,11 +143,7 @@ def ask(service, title, text):
               '{"section": "one section name or Skip", "what": "2 short lines on what happened", "points": ["3 or 4 key facts"], '
               '"why": "1 line on why it matters for SSC CGL or IB ACIO"}. '
               f"Do not copy sentences.\n\nTitle: {title}\nArticle: {text}")
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode()
-    reply = json.loads(download(url, body, {"Authorization": f"Bearer {key}",
-                                               "Content-Type": "application/json"}))
-    content = reply["choices"][0]["message"]["content"]
-    result = json.loads(content[content.index("{"):content.rindex("}") + 1])
+    result = chat(service, prompt)
     if result["section"] == "Skip":
         return {"section": "Skip"}
     if result["section"] not in SECTIONS:
@@ -192,6 +197,57 @@ def new_words(seen, today):
     return words
 
 
+def ai_vocabulary(used_words, used_answers, today):
+    """Ask the AI for today's words and one word substitutions. Returns None if it cannot."""
+    prompt = ("Make today's English vocabulary practice for SSC CGL: moderately difficult words of the "
+              "kind asked in that exam, not everyday words. Reply with JSON only: "
+              '{"words": [{"word": "", "meaning": "simple English", "synonyms": ["3 words"], '
+              '"antonyms": ["3 words"], "tone": "Positive, Negative or Neutral", "example": "one sentence"}], '
+              '"oneword": [{"phrase": "the description", "word": "the single word"}]}. '
+              "Give 12 words and 8 one word substitutions. Do not use any of these: "
+              + ", ".join(sorted(used_words | used_answers)[-600:]))
+    for i in working():
+        try:
+            result = chat(AI_SERVICES[i], prompt)
+            words, ones = [], []
+            for w in result["words"]:
+                name = str(w["word"]).strip().lower()
+                tone = str(w["tone"]).strip().capitalize()
+                if name and name not in used_words and tone in ("Positive", "Negative", "Neutral"):
+                    used_words.add(name)
+                    words.append({"word": name, "meaning": str(w["meaning"]), "tone": tone,
+                                  "synonyms": [str(x) for x in w["synonyms"]][:4],
+                                  "antonyms": [str(x) for x in w["antonyms"]][:4],
+                                  "example": str(w["example"]), "date": today.isoformat()})
+            for o in result["oneword"]:
+                name = str(o["word"]).strip().lower()
+                if name and name not in used_answers:
+                    used_answers.add(name)
+                    ones.append({"phrase": str(o["phrase"]), "word": name, "date": today.isoformat()})
+            if words and ones:
+                AI_FAILS[i] = 0
+                return words[:WORDS_PER_DAY], ones[:5]
+        except Exception as problem:
+            AI_FAILS[i] += 1
+            print(f"AI words from service {i + 1} failed: {problem}")
+        time.sleep(5)
+    return None
+
+
+def update_vocabulary(old, today):
+    words, ones = old.get("words", []), old.get("oneword", [])
+    day = today.isoformat()
+    if any(w["date"] == day and "tone" in w for w in words):
+        return words, ones  # today's set is already there
+    earlier = [w for w in words if w["date"] != day]
+    made = ai_vocabulary({w["word"] for w in earlier}, {o["word"] for o in ones}, today)
+    if made:
+        return made[0] + earlier, made[1] + [o for o in ones if o["date"] != day]
+    if len(earlier) == len(words):  # no AI: simple words without tone or antonyms
+        words = new_words({w["word"] for w in words}, today) + words
+    return words, ones
+
+
 def main():
     path = pathlib.Path("data.json")
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -199,6 +255,7 @@ def main():
     today = now.date()
     cutoff = (today - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     stories = [s for s in old.get("stories", []) if s["date"] > cutoff]
+    words, oneword = update_vocabulary(old, today)  # first, before news uses the AI limit
     skipped = old.get("skipped", [])
     known = {s["link"] for s in stories} | set(skipped)
     added, problems = {}, []
@@ -252,14 +309,10 @@ def main():
             count[story["section"]] = count.get(story["section"], 0) + 1
             fresh.append(story)
 
-    words = old.get("words", [])
-    if not any(w["date"] == today.isoformat() for w in words):
-        words = new_words({w["word"] for w in words}, today) + words
-
     if not fresh and not stories:
         raise SystemExit("No news could be collected. See the messages above.")
     path.write_text(json.dumps({"updated": now.strftime("%d %b %Y, %I:%M %p"), "failed": sorted(set(problems)),
-                                "stories": fresh + stories, "words": words,
+                                "stories": fresh + stories, "words": words, "oneword": oneword,
                                 "skipped": skipped[-1000:]},
                                ensure_ascii=False), encoding="utf-8")
     print(f"Added {len(fresh)} stories, {sum(1 for s in fresh if s.get('ai'))} AI summaries. Failed feeds: {problems or 'none'}")

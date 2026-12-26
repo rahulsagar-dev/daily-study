@@ -26,7 +26,9 @@ input,textarea{font:inherit;width:100%;margin:4px 0;padding:10px;border:1px soli
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 a{color:var(--accent)}
 .flash{text-align:center;min-height:130px;display:flex;flex-direction:column;justify-content:center;cursor:pointer}
-.flash b{font-size:26px}
+.flash>b{font-size:26px}
+.tone{align-self:center;border:1px solid currentColor;border-radius:20px;padding:0 12px;font-size:13px;margin:4px}
+.tone.Positive{color:#1a9c54}.tone.Negative{color:#d64545}.tone.Neutral{color:var(--dim)}
 </style>
 </head>
 <body>
@@ -93,18 +95,31 @@ function newsView(all) {
   return [el("div", {className: "chips"}, ...names.map(n => button(n, () => { section = n; render(); }, n === section))), search, results];
 }
 
+let practice = "Words";
+
+function flash(front, back) {
+  let open = false;
+  const box = el("div", {className: "card flash"});
+  const draw = () => box.replaceChildren(...front(), ...(open ? back() : [el("div", {className: "dim", textContent: "Tap to see"})]));
+  box.onclick = () => { open = !open; draw(); };
+  draw();
+  return box;
+}
+const line = (label, value) => value && value.length &&
+  el("div", {}, el("b", {className: "label", textContent: label + ": "}), [].concat(value).join(", "));
+
 function wordsView() {
-  if (!data.words.length) return [el("p", {textContent: "No words yet."})];
-  return data.words.slice(0, 40).map(w => {
-    let open = false;
-    const box = el("div", {className: "card flash"});
-    const draw = () => box.replaceChildren(el("b", {textContent: w.word}),
-      el("div", {textContent: open ? w.meaning : "Tap to see the meaning"}),
-      el("div", {className: "dim", textContent: open ? "Similar to: " + w.like : w.date}));
-    box.onclick = () => { open = !open; draw(); };
-    draw();
-    return box;
-  });
+  const chips = el("div", {className: "chips"}, ...["Words", "One word substitution"].map(n =>
+    button(n, () => { practice = n; render(); }, n === practice)));
+  const list = practice === "Words" ? data.words : data.oneword || [];
+  if (!list.length) return [chips, el("p", {textContent: "Nothing here yet. It will appear after the next update."})];
+  return [chips, ...list.slice(0, 40).map(w => practice === "Words"
+    ? flash(() => [el("b", {textContent: w.word}), el("div", {className: "dim", textContent: w.date})],
+        () => [w.tone && el("div", {className: "tone " + w.tone, textContent: w.tone}),
+          el("div", {textContent: w.meaning}), line("Synonyms", w.synonyms || w.like),
+          line("Antonyms", w.antonyms), line("Example", w.example)].filter(Boolean))
+    : flash(() => [el("div", {textContent: w.phrase}), el("div", {className: "dim", textContent: w.date})],
+        () => [el("b", {textContent: w.word})]))];
 }
 
 function notesView() {
