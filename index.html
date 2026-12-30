@@ -33,7 +33,7 @@ a{color:var(--accent)}
 </head>
 <body>
 <header>
-  <div class="top"><h1>Daily Study</h1><button id="theme">Dark mode</button></div>
+  <div class="top"><h1>Daily Study</h1><div><button id="install" class="on" hidden>Install app</button> <button id="theme">Dark mode</button></div></div>
   <div class="dim" id="updated"></div>
   <nav id="tabs"></nav>
 </header>
@@ -165,6 +165,17 @@ function theme(dark) {
   $("theme").textContent = dark ? "Light mode" : "Dark mode";
   store("dark", dark);
 }
+let installPrompt;
+addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+  $("install").hidden = false;
+});
+addEventListener("appinstalled", () => { $("install").hidden = true; });
+$("install").onclick = async () => {
+  $("install").hidden = true;
+  await installPrompt.prompt();
+};
 $("theme").onclick = () => theme(!document.body.classList.contains("dark"));
 theme(load("dark", false));
 render();
