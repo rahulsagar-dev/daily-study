@@ -29,6 +29,19 @@ a{color:var(--accent)}
 .flash>b{font-size:26px}
 .tone{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:0 12px;font-size:13px;margin:4px}
 .tone.Positive{color:#1a9c54}.tone.Negative{color:#d64545}.tone.Neutral{color:var(--dim)}
+/* swipe view for News and Saved */
+body.reels{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+body.reels header,body.reels main{width:100%;padding-top:6px;padding-bottom:6px}
+body.reels #updated{display:none}
+body.reels main{flex:1;min-height:0;display:flex;flex-direction:column}
+body.reels .chips{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;padding:0 0 6px;scrollbar-width:none}
+body.reels input{flex-shrink:0;padding:7px 10px}
+.reel{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
+.reel>.card{height:100%;margin:0;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;display:flex;flex-direction:column}
+.reel>.card>*{flex-shrink:0}
+.reel>.card .row{margin-top:auto;padding-top:10px}
+.count{margin-left:auto}
+@media (hover:hover){body.reels .chips{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -52,7 +65,7 @@ function el(tag, props = {}, ...kids) {
 }
 const button = (label, onclick, on) => el("button", {textContent: label, onclick, className: on ? "on" : ""});
 
-function card(story) {
+function card(story, index, all) {
   const isSaved = saved.some(s => s.link === story.link);
   const link = /^https?:/.test(story.link) ? story.link : "#";
   return el("article", {className: "card" + (read.includes(story.link) ? " read" : "")},
@@ -71,7 +84,8 @@ function card(story) {
         saved = isSaved ? saved.filter(s => s.link !== story.link) : [story, ...saved];
         store("saved", saved); render();
       }),
-      el("a", {href: link, target: "_blank", rel: "noopener", textContent: "Full article"})));
+      el("a", {href: link, target: "_blank", rel: "noopener", textContent: "Full article"}),
+      el("span", {className: "dim count", textContent: `${index + 1} / ${all.length}`})));
 }
 
 function list(box, stories) {
@@ -88,9 +102,9 @@ function newsView(all) {
   const stories = [...all].sort((a, b) => b.date.localeCompare(a.date) || ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
   const names = ["All", ...ORDER.filter(n => stories.some(s => s.section === n))];
   if (!names.includes(section)) section = "All";
-  const results = el("div");
+  const results = el("div", {className: "reel"});
   const search = el("input", {type: "search", placeholder: "Search", value: query,
-    oninput: e => { query = e.target.value.toLowerCase(); list(results, stories); }});
+    oninput: e => { query = e.target.value.toLowerCase(); list(results, stories); results.scrollTop = 0; }});
   list(results, stories);
   return [el("div", {className: "chips"}, ...names.map(n => button(n, () => { section = n; render(); }, n === section))), search, results];
 }
@@ -153,11 +167,20 @@ function notesView() {
       }))))];
 }
 
+let shown = "";
 function render() {
+  const view = tab + "|" + section;
+  const position = view === shown ? document.querySelector(".reel")?.scrollTop : 0;
+  shown = view;
+  const chipsAt = document.querySelector(".chips")?.scrollLeft || 0;
+  document.body.classList.toggle("reels", tab === "News" || tab === "Saved");
   $("tabs").replaceChildren(...["News", "Words", "Saved", "Notes"].map(n =>
     button(n, () => { tab = n; section = "All"; query = ""; render(); }, n === tab)));
   $("main").replaceChildren(...(tab === "News" ? newsView(data.stories) :
     tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : notesView()));
+  const reel = document.querySelector(".reel"), chips = document.querySelector(".chips");
+  if (reel) reel.scrollTop = position || 0;
+  if (chips) chips.scrollLeft = chipsAt;
 }
 
 function theme(dark) {
