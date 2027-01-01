@@ -42,6 +42,9 @@ body.reels input{flex-shrink:0;padding:7px 10px}
 .reel>.card .row{margin-top:auto;padding-top:10px}
 .count{margin-left:auto}
 @media (hover:hover){body.reels .chips{flex-wrap:wrap}}
+.big{font-size:40px;font-weight:700}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--accent)}
 </style>
 </head>
 <body>
@@ -65,10 +68,70 @@ function el(tag, props = {}, ...kids) {
 }
 const button = (label, onclick, on) => el("button", {textContent: label, onclick, className: on ? "on" : ""});
 
+// ---- progress, kept on this device ----
+let log = load("log", {}), goal = load("goal", 10), timer;
+const dayKey = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return dayKey(d); };
+const today = () => log[dayKey()] ||= {read: {}, words: false};
+const count = key => Object.keys(log[key]?.read || {}).length;
+
+function record(story) {
+  today().read[story.link] = story.section;
+  if (count(dayKey()) >= goal) today().done = true;
+  store("log", log);
+}
+
+// a story counts as read after 5 seconds on screen
+const watcher = new IntersectionObserver(entries => entries.forEach(e => {
+  clearTimeout(e.target.timer);
+  if (e.isIntersecting) e.target.timer = setTimeout(() => {
+    if (e.target.isConnected && !document.hidden) record(e.target.story);
+  }, 5000);
+}), {threshold: 0.8});
+
+function streaks() {
+  let current = 0, best = 0, run = 0;
+  for (let i = log[dayKey()]?.done ? 0 : 1; log[daysAgo(i)]?.done; i++) current++;
+  const first = Object.keys(log).sort()[0];
+  for (let i = 0; first && daysAgo(i) >= first; i++) {
+    run = log[daysAgo(i)]?.done ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return {current, best};
+}
+
+function progressView() {
+  const {current, best} = streaks(), done = count(dayKey());
+  const bar = (label, value, max) => el("div", {}, el("div", {className: "dim", textContent: label}),
+    el("div", {className: "bar"}, el("i", {style: `width:${Math.min(100, value / max * 100)}%`})));
+  const week = [6, 5, 4, 3, 2, 1, 0].map(daysAgo);
+  const most = Math.max(goal, ...week.map(count));
+  const sections = {};
+  week.forEach(k => Object.values(log[k]?.read || {}).forEach(n => sections[n] = (sections[n] || 0) + 1));
+  return [
+    el("div", {className: "card"}, el("div", {className: "big", textContent: `🔥 ${current} day streak`}),
+      el("div", {className: "dim", textContent: `Best: ${best} days`})),
+    el("div", {className: "card"}, el("h2", {textContent: "Today"}),
+      bar(`Stories read: ${done} of ${goal}${done >= goal ? " ✓" : ""}`, done, goal),
+      el("div", {textContent: log[dayKey()]?.words ? "Words revised ✓" : "Words not revised yet"}),
+      el("div", {className: "row"}, el("span", {textContent: "Daily goal:"}), ...[5, 10, 15, 20].map(n =>
+        button(String(n), () => {
+          goal = n; store("goal", n);
+          if (done >= n && done) today().done = true; else if (log[dayKey()]) delete log[dayKey()].done;
+          store("log", log); render();
+        }, n === goal)))),
+    el("div", {className: "card"}, el("h2", {textContent: "Last 7 days"}),
+      ...week.map(k => bar(`${k}: ${count(k)} stories${log[k]?.done ? " ✓" : ""}`, count(k), most))),
+    el("div", {className: "card"}, el("h2", {textContent: "Sections read this week"}),
+      ...(Object.keys(sections).length ? ORDER.filter(n => sections[n]).map(n =>
+        bar(`${n}: ${sections[n]}`, sections[n], Math.max(...Object.values(sections))))
+        : [el("div", {textContent: "Nothing read yet."})]))];
+}
+
 function card(story, index, all) {
   const isSaved = saved.some(s => s.link === story.link);
   const link = /^https?:/.test(story.link) ? story.link : "#";
-  return el("article", {className: "card" + (read.includes(story.link) ? " read" : "")},
+  return el("article", {story, className: "card" + (read.includes(story.link) ? " read" : "")},
     el("div", {className: "dim", textContent: `${story.section} · ${story.source} · ${story.date}`}),
     el("h2", {textContent: story.title}),
     el("div", {textContent: story.what || "No summary available. Open the article to read it."}),
@@ -77,6 +140,7 @@ function card(story, index, all) {
     story.ai && el("div", {className: "dim", textContent: "AI summary. Verify facts before memorising."}),
     el("div", {className: "row"},
       button(read.includes(story.link) ? "Read ✓" : "Mark read", () => {
+        if (!read.includes(story.link)) record(story);
         read = read.includes(story.link) ? read.filter(l => l !== story.link) : [...read, story.link].slice(-1000);
         store("read", read); render();
       }),
@@ -92,6 +156,7 @@ function list(box, stories) {
   const found = stories.filter(s => (section === "All" || s.section === section) &&
     (s.title + " " + s.what).toLowerCase().includes(query));
   box.replaceChildren(...(found.length ? found.map(card) : [el("p", {textContent: "Nothing to show."})]));
+  box.querySelectorAll(".card").forEach(c => watcher.observe(c));
 }
 
 const ORDER = ["National and Polity", "Economy and Business", "Reports, Indices and Environment",
@@ -174,10 +239,16 @@ function render() {
   shown = view;
   const chipsAt = document.querySelector(".chips")?.scrollLeft || 0;
   document.body.classList.toggle("reels", tab === "News" || tab === "Saved");
-  $("tabs").replaceChildren(...["News", "Words", "Saved", "Notes"].map(n =>
+  $("tabs").replaceChildren(...["News", "Words", "Saved", "Notes", "Progress"].map(n =>
     button(n, () => { tab = n; section = "All"; query = ""; render(); }, n === tab)));
   $("main").replaceChildren(...(tab === "News" ? newsView(data.stories) :
-    tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : notesView()));
+    tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : tab === "Progress" ? progressView() : notesView()));
+  watcher.disconnect();
+  document.querySelectorAll(".reel .card").forEach(c => watcher.observe(c));
+  clearTimeout(timer);  // words count after 20 seconds on the Words tab
+  if (tab === "Words" && data.words.length) timer = setTimeout(() => {
+    if (tab === "Words" && !document.hidden) { today().words = true; store("log", log); }
+  }, 20000);
   const reel = document.querySelector(".reel"), chips = document.querySelector(".chips");
   if (reel) reel.scrollTop = position || 0;
   if (chips) chips.scrollLeft = chipsAt;
