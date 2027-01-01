@@ -62,6 +62,15 @@ aside nav button.on{background:var(--accent);color:var(--bg)}
   body{padding-left:270px}
   #menu,#shade{display:none!important}
 }
+#find{margin-left:auto}
+#find[hidden]{display:none}
+/* the whole story should fit in its card */
+.reel>.card{padding:12px;line-height:1.45}
+.reel>.card h2{font-size:1.08em;margin:2px 0}
+.reel>.card .dim{font-size:.82em}
+.reel>.card ul{margin:8px 0;padding-left:22px}
+.reel>.card .row{padding-top:6px;margin-bottom:0}
+.reel>.card button{padding:4px 12px}
 </style>
 </head>
 <body>
@@ -72,7 +81,7 @@ aside nav button.on{background:var(--accent);color:var(--bg)}
 </aside>
 <div id="shade"></div>
 <header>
-  <div class="top"><button id="menu" aria-label="Menu">☰</button><b id="title"></b></div>
+  <div class="top"><button id="menu" aria-label="Menu">☰</button><b id="title"></b><button id="find" aria-label="Search">🔍</button></div>
   <div class="dim" id="updated"></div>
 </header>
 <main id="main"></main>
@@ -179,6 +188,10 @@ function list(box, stories) {
     (s.title + " " + s.what).toLowerCase().includes(query));
   box.replaceChildren(...(found.length ? found.map(card) : [el("p", {textContent: "Nothing to show."})]));
   box.querySelectorAll(".card").forEach(c => watcher.observe(c));
+  fitter?.disconnect();
+  fitter = new IntersectionObserver(entries => entries.forEach(e => e.isIntersecting && fit(e.target)),
+    {root: box, rootMargin: "100% 0px"});  // also fits the next card before you reach it
+  box.querySelectorAll(".card").forEach(c => fitter.observe(c));
 }
 
 const ORDER = ["National and Polity", "Economy and Business", "Reports, Indices and Environment",
@@ -191,6 +204,7 @@ function newsView(all) {
   const results = el("div", {className: "reel"});
   const search = el("input", {type: "search", placeholder: "Search", value: query,
     oninput: e => { query = e.target.value.toLowerCase(); list(results, stories); results.scrollTop = 0; }});
+  search.hidden = !searching;
   list(results, stories);
   return [search, results];
 }
@@ -251,14 +265,21 @@ function notesView() {
       }))))];
 }
 
-let shown = "";
+let shown = "", searching = false;
+
+// make the text a little smaller until the story fits; very long ones still scroll
+function fit(box) {
+  box.style.fontSize = "";
+  for (let size = 16; box.scrollHeight > box.clientHeight && size > 13;) box.style.fontSize = --size + "px";
+}
+let fitter;
 const openMenu = open => document.body.classList.toggle("open", open);
 
 function menu() {
   const items = [];
   const go = (name, sec, words) => {
     tab = name; section = sec; practice = words || practice; query = "";
-    openMenu(false); render();
+    openMenu(false); searching = false; render();
   };
   const add = (label, on, action, sub) => {
     const node = button(label, action, on);
@@ -283,6 +304,7 @@ function render() {
   shown = view;
   document.body.classList.toggle("reels", tab === "News" || tab === "Saved");
   menu();
+  $("find").hidden = !(tab === "News" || tab === "Saved");
   $("main").replaceChildren(...(tab === "News" ? newsView(data.stories) :
     tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : tab === "Progress" ? progressView() : notesView()));
   watcher.disconnect();
@@ -311,6 +333,13 @@ $("install").onclick = async () => {
   $("install").hidden = true;
   await installPrompt.prompt();
 };
+$("find").onclick = () => {
+  searching = !searching;
+  if (!searching) query = "";
+  render();
+  if (searching) document.querySelector('input[type="search"]').focus();
+};
+addEventListener("resize", () => document.querySelectorAll(".reel .card").forEach(fit));
 $("menu").onclick = () => openMenu(true);
 $("shade").onclick = () => openMenu(false);
 $("theme").onclick = () => theme(!document.body.classList.contains("dark"));
