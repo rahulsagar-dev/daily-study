@@ -45,13 +45,35 @@ body.reels input{flex-shrink:0;padding:7px 10px}
 .big{font-size:40px;font-weight:700}
 .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;background:var(--accent)}
+/* side menu */
+aside{position:fixed;inset:0 auto 0 0;width:270px;max-width:82%;z-index:3;display:flex;flex-direction:column;gap:10px;padding:16px 10px;background:var(--card);border-right:1px solid var(--line);transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility .2s}
+body.open aside{transform:none;visibility:visible}
+#shade{position:fixed;inset:0;z-index:2;background:#0007;display:none}
+body.open #shade{display:block}
+aside h1{padding:0 10px}
+aside nav{flex:1;min-height:0;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;gap:2px}
+aside nav button{flex-shrink:0;text-align:left;white-space:normal;background:none;border:0;border-radius:10px;padding:9px 12px}
+aside nav button.sub{padding:6px 12px 6px 30px;font-size:14px;color:var(--dim)}
+aside nav button.on{background:var(--accent);color:var(--bg)}
+.foot{display:flex;flex-direction:column;gap:6px}
+.top{justify-content:flex-start;gap:12px}
+@media (min-width:1000px){
+  aside{transform:none;visibility:visible}
+  body{padding-left:270px}
+  #menu,#shade{display:none!important}
+}
 </style>
 </head>
 <body>
-<header>
-  <div class="top"><h1>Daily Study</h1><div><button id="install" class="on" hidden>Install app</button> <button id="theme">Dark mode</button></div></div>
-  <div class="dim" id="updated"></div>
+<aside id="side">
+  <h1>Daily Study</h1>
   <nav id="tabs"></nav>
+  <div class="foot"><button id="install" class="on" hidden>Install app</button><button id="theme">Dark mode</button></div>
+</aside>
+<div id="shade"></div>
+<header>
+  <div class="top"><button id="menu" aria-label="Menu">☰</button><b id="title"></b></div>
+  <div class="dim" id="updated"></div>
 </header>
 <main id="main"></main>
 <script>
@@ -165,13 +187,12 @@ const ORDER = ["National and Polity", "Economy and Business", "Reports, Indices 
 
 function newsView(all) {
   const stories = [...all].sort((a, b) => b.date.localeCompare(a.date) || ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
-  const names = ["All", ...ORDER.filter(n => stories.some(s => s.section === n))];
-  if (!names.includes(section)) section = "All";
+  if (section !== "All" && !stories.some(s => s.section === section)) section = "All";
   const results = el("div", {className: "reel"});
   const search = el("input", {type: "search", placeholder: "Search", value: query,
     oninput: e => { query = e.target.value.toLowerCase(); list(results, stories); results.scrollTop = 0; }});
   list(results, stories);
-  return [el("div", {className: "chips"}, ...names.map(n => button(n, () => { section = n; render(); }, n === section))), search, results];
+  return [search, results];
 }
 
 let practice = "Words";
@@ -188,11 +209,9 @@ const line = (label, value) => value && value.length &&
   el("div", {}, el("b", {className: "label", textContent: label + ": "}), [].concat(value).join(", "));
 
 function wordsView() {
-  const chips = el("div", {className: "chips"}, ...["Words", "One word substitution"].map(n =>
-    button(n, () => { practice = n; render(); }, n === practice)));
   const list = practice === "Words" ? data.words : data.oneword || [];
-  if (!list.length) return [chips, el("p", {textContent: "Nothing here yet. It will appear after the next update."})];
-  return [chips, ...list.slice(0, 40).map(w => practice === "Words" ? wordCard(w)
+  if (!list.length) return [el("p", {textContent: "Nothing here yet. It will appear after the next update."})];
+  return [...list.slice(0, 40).map(w => practice === "Words" ? wordCard(w)
     : flash(() => [el("div", {textContent: w.phrase}), el("div", {className: "dim", textContent: w.date})],
         () => [el("b", {textContent: w.word})]))];
 }
@@ -233,14 +252,37 @@ function notesView() {
 }
 
 let shown = "";
+const openMenu = open => document.body.classList.toggle("open", open);
+
+function menu() {
+  const items = [];
+  const go = (name, sec, words) => {
+    tab = name; section = sec; practice = words || practice; query = "";
+    openMenu(false); render();
+  };
+  const add = (label, on, action, sub) => {
+    const node = button(label, action, on);
+    if (sub) node.classList.add("sub");
+    items.push(node);
+  };
+  for (const name of ["News", "Words", "Saved", "Notes", "Progress"]) {
+    const subs = name === "News" ? ["All", ...ORDER.filter(n => data.stories.some(s => s.section === n))]
+      : name === "Words" ? ["Words", "One word substitution"] : [];
+    const current = name === tab;
+    add(name, current && !subs.length, () => go(name, "All"));
+    for (const sub of subs) name === "News"
+      ? add(sub, current && section === sub, () => go(name, sub), true)
+      : add(sub, current && practice === sub, () => go(name, "All", sub), true);
+  }
+  $("tabs").replaceChildren(...items);
+  $("title").textContent = tab === "News" ? (section === "All" ? "News" : section) : tab === "Words" ? practice : tab;
+}
 function render() {
-  const view = tab + "|" + section;
+  const view = tab + "|" + section + "|" + practice;
   const position = view === shown ? document.querySelector(".reel")?.scrollTop : 0;
   shown = view;
-  const chipsAt = document.querySelector(".chips")?.scrollLeft || 0;
   document.body.classList.toggle("reels", tab === "News" || tab === "Saved");
-  $("tabs").replaceChildren(...["News", "Words", "Saved", "Notes", "Progress"].map(n =>
-    button(n, () => { tab = n; section = "All"; query = ""; render(); }, n === tab)));
+  menu();
   $("main").replaceChildren(...(tab === "News" ? newsView(data.stories) :
     tab === "Saved" ? newsView(saved) : tab === "Words" ? wordsView() : tab === "Progress" ? progressView() : notesView()));
   watcher.disconnect();
@@ -249,9 +291,8 @@ function render() {
   if (tab === "Words" && data.words.length) timer = setTimeout(() => {
     if (tab === "Words" && !document.hidden) { today().words = true; store("log", log); }
   }, 20000);
-  const reel = document.querySelector(".reel"), chips = document.querySelector(".chips");
+  const reel = document.querySelector(".reel");
   if (reel) reel.scrollTop = position || 0;
-  if (chips) chips.scrollLeft = chipsAt;
 }
 
 function theme(dark) {
@@ -270,6 +311,8 @@ $("install").onclick = async () => {
   $("install").hidden = true;
   await installPrompt.prompt();
 };
+$("menu").onclick = () => openMenu(true);
+$("shade").onclick = () => openMenu(false);
 $("theme").onclick = () => theme(!document.body.classList.contains("dark"));
 theme(load("dark", false));
 render();
